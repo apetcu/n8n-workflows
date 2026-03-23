@@ -1,0 +1,536 @@
+{
+  "name": "Trending Topics Daily Report - Shared",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "97f34050-4334-4b06-ae10-ca57300aa7b9",
+      "name": "Daily 8:30 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        3152,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rssFeeds = [\n  // Tier 1: Primary developer communities\n  { url: 'https://hnrss.org/frontpage?count=15', source: 'Hacker News', tier: 1 },\n  { url: 'https://lobste.rs/rss', source: 'Lobsters', tier: 1 },\n  { url: 'https://dev.to/feed', source: 'Dev.to', tier: 1 },\n  { url: 'https://hackernoon.com/feed', source: 'Hacker Noon', tier: 1 },\n  // Tier 2: Industry publications\n  { url: 'https://techcrunch.com/feed/', source: 'TechCrunch', tier: 2 },\n  { url: 'https://feed.infoq.com/', source: 'InfoQ', tier: 2 },\n  { url: 'https://thenewstack.io/feed/', source: 'The New Stack', tier: 2 },\n  { url: 'https://feeds.arstechnica.com/arstechnica/index', source: 'Ars Technica', tier: 2 },\n  { url: 'https://venturebeat.com/feed/', source: 'VentureBeat', tier: 2 },\n  { url: 'https://www.smashingmagazine.com/feed/', source: 'Smashing Magazine', tier: 2 },\n  { url: 'https://www.wired.com/feed/rss', source: 'Wired', tier: 2 },\n  { url: 'https://github.blog/feed/', source: 'GitHub Blog', tier: 2 },\n  { url: 'https://www.theverge.com/rss/index.xml', source: 'The Verge', tier: 2 },\n  { url: 'https://feeds.dzone.com/home', source: 'DZone', tier: 2 },\n  // Tier 2: AI labs & platform blogs\n  { url: 'https://developers.googleblog.com/rss/', source: 'Google Developers Blog', tier: 2 },\n  { url: 'https://developer.chrome.com/static/blog/feed.xml', source: 'Chrome for Developers', tier: 2 },\n  { url: 'https://openai.com/news/rss.xml', source: 'OpenAI Blog', tier: 2 },\n  { url: 'http://googleaiblog.blogspot.com/atom.xml', source: 'Google AI Blog', tier: 2 },\n  { url: 'https://www.technologyreview.com/feed/', source: 'MIT Technology Review', tier: 2 },\n  { url: 'https://www.thoughtworks.com/rss/insights.xml', source: 'ThoughtWorks', tier: 2 },\n  { url: 'https://spectrum.ieee.org/rss/computing/fulltext', source: 'IEEE Spectrum', tier: 2 },\n  // Tier 3: Thought leaders & newsletters\n  { url: 'https://simonwillison.net/atom/everything/', source: 'Simon Willison', tier: 3 },\n  { url: 'https://stackoverflow.blog/feed/', source: 'Stack Overflow Blog', tier: 3 },\n  { url: 'https://martinfowler.com/feed.atom', source: 'Martin Fowler', tier: 3 },\n  { url: 'https://tidyfirst.substack.com/feed', source: 'Kent Beck', tier: 3 },\n  { url: 'https://blog.bytebytego.com/feed', source: 'ByteByteGo', tier: 3 },\n  { url: 'https://newsletter.pragmaticengineer.com/feed', source: 'Pragmatic Engineer', tier: 3 },\n  { url: 'https://tldr.tech/api/rss/tech', source: 'TLDR Newsletter', tier: 3 },\n  { url: 'https://www.bensbites.com/feed', source: \"Ben's Bites\", tier: 3 },\n  // Tier 2: GitHub star trends\n  { url: 'https://rss.beehiiv.com/feeds/BbNzf9ozGZ.xml', source: 'Star History Blog', tier: 2 }\n];\n\nreturn rssFeeds.map(f => ({ json: f }));"
+      },
+      "id": "5e161083-04c4-4d85-9ea0-37fdd27dec69",
+      "name": "RSS Feed URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3440,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "073360ce-8b2a-4688-be6d-051beab74e5c",
+      "name": "Fetch RSS Feeds",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3712,
+        -16
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const urlItems = $('RSS Feed URLs').all();\nconst httpItems = $input.all();\nconst results = [];\n\nfunction decodeEntities(str) {\n  return str\n    .replace(/<!\\[CDATA\\[|\\]\\]>/g, '')\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/&amp;/g, '&')\n    .replace(/&quot;/g, '\"')\n    .replace(/&#39;/g, \"'\");\n}\n\nfor (let i = 0; i < httpItems.length; i++) {\n  const source = urlItems[i]?.json?.source || 'Unknown';\n  const tier = urlItems[i]?.json?.tier || 0;\n  const raw = httpItems[i]?.json;\n  const body = typeof raw === 'string' ? raw : (raw?.data || raw?.body || '');\n\n  if (!body || typeof body !== 'string' || body.length < 50) continue;\n\n  const items = [];\n\n  // Parse RSS <item> elements\n  const itemRegex = /<item>([\\s\\S]*?)<\\/item>/gi;\n  let match;\n  while ((match = itemRegex.exec(body)) !== null) {\n    const xml = match[1];\n    const title = decodeEntities((xml.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/) || [])[1] || '');\n    const link = ((xml.match(/<link[^>]*>([\\s\\S]*?)<\\/link>/) || [])[1] || '').trim();\n    const pubDate = (xml.match(/<pubDate>([\\s\\S]*?)<\\/pubDate>/) || [])[1] || '';\n    if (title) items.push({ title: title.trim(), link, pubDate, source, tier });\n  }\n\n  // Fallback: parse Atom <entry> elements\n  if (items.length === 0) {\n    const entryRegex = /<entry>([\\s\\S]*?)<\\/entry>/gi;\n    while ((match = entryRegex.exec(body)) !== null) {\n      const xml = match[1];\n      const title = decodeEntities((xml.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/) || [])[1] || '');\n      const link = (xml.match(/<link[^>]*href=\"([^\"]*)\"/) || [])[1] || '';\n      const pubDate = (xml.match(/<published>([\\s\\S]*?)<\\/published>/) || xml.match(/<updated>([\\s\\S]*?)<\\/updated>/) || [])[1] || '';\n      if (title) items.push({ title: title.trim(), link, pubDate, source, tier });\n    }\n  }\n\n  results.push(...items.slice(0, 10));\n}\n\nif (results.length === 0) {\n  return [{ json: { title: '', link: '', pubDate: '', source: 'RSS', tier: 0, empty: true } }];\n}\n\nreturn results.map(r => ({ json: r }));"
+      },
+      "id": "748527b4-61e5-4c9f-81d8-0c286112a521",
+      "name": "Parse RSS Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3968,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const aggregators = [\n  {\n    url: 'https://www.reddit.com/r/programming/hot.json?limit=10',\n    source: 'Reddit r/programming',\n    type: 'reddit',\n    tier: 1\n  },\n  {\n    url: 'https://www.reddit.com/r/ExperiencedDevs/hot.json?limit=10',\n    source: 'Reddit r/ExperiencedDevs',\n    type: 'reddit',\n    tier: 1\n  },\n  {\n    url: 'https://www.reddit.com/r/MachineLearning/hot.json?limit=10',\n    source: 'Reddit r/MachineLearning',\n    type: 'reddit',\n    tier: 1\n  },\n  {\n    url: 'https://www.reddit.com/r/LocalLLaMA/hot.json?limit=10',\n    source: 'Reddit r/LocalLLaMA',\n    type: 'reddit',\n    tier: 1\n  },\n  {\n    url: 'https://github.com/trending',\n    source: 'GitHub Trending',\n    type: 'github',\n    tier: 1\n  },\n  {\n    url: 'https://www.producthunt.com/feed',\n    source: 'Product Hunt',\n    type: 'rss',\n    tier: 1\n  },\n  {\n    url: 'https://hashnode.com/explore',\n    source: 'Hashnode',\n    type: 'html',\n    tier: 1\n  },\n  {\n    url: 'https://claude.com/blog',\n    source: 'Claude Blog',\n    type: 'html',\n    tier: 1\n  }\n];\n\nreturn aggregators.map(a => ({ json: a }));"
+      },
+      "id": "236a95cb-fe7d-410e-bea2-8c719c9d795b",
+      "name": "Aggregator URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3440,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "n8n-trending-topics/1.0 (content-research-bot)"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "a70c897a-82b1-4125-9445-c0b3c2602415",
+      "name": "Fetch Aggregators",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3712,
+        288
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const urlItems = $('Aggregator URLs').all();\nconst httpItems = $input.all();\nconst results = [];\n\nfunction decodeEntities(str) {\n  return str\n    .replace(/<!\\[CDATA\\[|\\]\\]>/g, '')\n    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')\n    .replace(/&amp;/g, '&').replace(/&quot;/g, '\"');\n}\n\nfor (let i = 0; i < httpItems.length; i++) {\n  const config = urlItems[i]?.json || {};\n  const source = config.source || 'Unknown';\n  const type = config.type || 'unknown';\n  const raw = httpItems[i]?.json;\n\n  try {\n    // Reddit JSON API\n    if (type === 'reddit') {\n      const children = raw?.data?.children || [];\n      for (const child of children.slice(0, 10)) {\n        const post = child.data;\n        if (!post) continue;\n        results.push({\n          title: post.title || '',\n          link: post.url || ('https://reddit.com' + (post.permalink || '')),\n          pubDate: post.created_utc ? new Date(post.created_utc * 1000).toISOString() : '',\n          source,\n          tier: 1,\n          score: post.score || 0\n        });\n      }\n    }\n    // GitHub Trending HTML\n    else if (type === 'github') {\n      const html = typeof raw === 'string' ? raw : (raw?.data || '');\n      const repoRegex = /<h2[^>]*class=\"[^\"]*lh-condensed[^\"]*\"[^>]*>[\\s\\S]*?<a[^>]*href=\"\\/([^\"]+)\"[^>]*>/g;\n      let match;\n      while ((match = repoRegex.exec(html)) !== null) {\n        const repoPath = match[1].trim();\n        results.push({\n          title: repoPath,\n          link: 'https://github.com/' + repoPath,\n          pubDate: new Date().toISOString(),\n          source: 'GitHub Trending',\n          tier: 1,\n          type: 'repo'\n        });\n      }\n      // Simpler fallback regex\n      if (results.filter(r => r.source === 'GitHub Trending').length === 0) {\n        const simpleRegex = /href=\"\\/([\\w-]+\\/[\\w.-]+)\"[^>]*class=\"/g;\n        while ((match = simpleRegex.exec(html)) !== null) {\n          const repoPath = match[1];\n          if (repoPath.includes('/') && !repoPath.startsWith('topics/')) {\n            results.push({\n              title: repoPath,\n              link: 'https://github.com/' + repoPath,\n              pubDate: new Date().toISOString(),\n              source: 'GitHub Trending',\n              tier: 1,\n              type: 'repo'\n            });\n          }\n        }\n      }\n    }\n    // RSS fallback (Product Hunt)\n    else if (type === 'rss') {\n      const body = typeof raw === 'string' ? raw : (raw?.data || '');\n      const itemRegex = /<item>([\\s\\S]*?)<\\/item>/gi;\n      let match;\n      while ((match = itemRegex.exec(body)) !== null) {\n        const xml = match[1];\n        const title = decodeEntities((xml.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/) || [])[1] || '');\n        const link = ((xml.match(/<link[^>]*>([\\s\\S]*?)<\\/link>/) || [])[1] || '').trim();\n        const pubDate = (xml.match(/<pubDate>([\\s\\S]*?)<\\/pubDate>/) || [])[1] || '';\n        if (title) results.push({ title: title.trim(), link, pubDate, source, tier: 1 });\n      }\n    }\n    // HTML pages (Hashnode)\n    else {\n      const html = typeof raw === 'string' ? raw : (raw?.data || JSON.stringify(raw));\n      results.push({\n        title: '[Raw ' + source + ' data for AI analysis]',\n        link: config.url,\n        pubDate: new Date().toISOString(),\n        source,\n        tier: 1,\n        rawContent: (typeof html === 'string' ? html : '').substring(0, 3000)\n      });\n    }\n  } catch (e) {\n    // Skip failed sources silently\n  }\n}\n\nif (results.length === 0) {\n  return [{ json: { title: '', link: '', pubDate: '', source: 'Aggregators', tier: 0, empty: true } }];\n}\n\nreturn results.map(r => ({ json: r }));"
+      },
+      "id": "23d0f630-593d-4e79-9057-a2a2323ab2b6",
+      "name": "Parse Aggregator Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3968,
+        288
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "7edfb452-617a-4872-95c1-22a61ae315f0",
+      "name": "Merge All Sources",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        4192,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.star-history.com/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "d5186a33-0fdf-4984-bc99-b6dff9b11cf0",
+      "name": "Fetch Star History",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3440,
+        592
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nconst html = typeof raw === 'string' ? raw : (raw?.data || raw?.body || JSON.stringify(raw));\n\n// Exact pattern from star-history SSG HTML: owner/repo<!-- --> <!-- -->+N,NNN\nconst repoRegex = /([\\w.-]+\\/[\\w.-]+)<!-- --> <!-- -->\\+(\\d[\\d,]*)/g;\nconst repos = [];\nconst seen = new Set();\nlet m;\n\nwhile ((m = repoRegex.exec(html)) !== null) {\n  const repo = m[1];\n  const weeklyStars = parseInt(m[2].replace(/,/g, ''), 10) || 0;\n  if (seen.has(repo.toLowerCase())) continue;\n  seen.add(repo.toLowerCase());\n  const [owner, name] = repo.split('/');\n  repos.push({\n    repo,\n    owner,\n    name,\n    weeklyStars,\n    githubApiUrl: 'https://api.github.com/repos/' + repo\n  });\n}\n\n// Sort by weekly stars descending, take top 20\nrepos.sort((a, b) => b.weeklyStars - a.weeklyStars);\n\nif (repos.length === 0) {\n  // Fallback: return a single item so the pipeline doesn't break\n  return [{ json: { repo: 'none', weeklyStars: 0, url: '', empty: true } }];\n}\n\nreturn repos.slice(0, 20).map(r => ({ json: r }));"
+      },
+      "id": "b4d895a7-bd20-4fee-96e9-1ca136066d1d",
+      "name": "Parse Star History",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3712,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.githubApiUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github.v3+json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "n8n-trending-topics/1.0"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "2aeed6b0-0f55-4461-824c-f513d7e3cdaf",
+      "name": "Fetch GitHub Stars",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3968,
+        592
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const parseItems = $('Parse Star History').all();\nconst ghItems = $input.all();\nconst results = [];\n\nfor (let i = 0; i < parseItems.length; i++) {\n  const parsed = parseItems[i]?.json;\n  if (!parsed || parsed.empty) continue;\n\n  const gh = ghItems[i]?.json || {};\n  const totalStars = gh.stargazers_count || 0;\n  const description = gh.description || '';\n  const weeklyStars = parsed.weeklyStars || 0;\n\n  // Format display strings\n  const weeklyDisplay = weeklyStars >= 1000\n    ? '+' + (weeklyStars / 1000).toFixed(1).replace(/\\.0$/, '') + 'k'\n    : '+' + weeklyStars;\n  const totalDisplay = totalStars >= 1000\n    ? (totalStars / 1000).toFixed(1).replace(/\\.0$/, '') + 'k'\n    : totalStars.toString();\n\n  results.push({\n    title: parsed.repo + ' (' + weeklyDisplay + ' this week, ' + totalDisplay + ' total)',\n    link: 'https://github.com/' + parsed.repo,\n    pubDate: new Date().toISOString(),\n    source: 'Star History Trending',\n    tier: 1,\n    score: weeklyStars,\n    totalStars: totalStars,\n    type: 'star-history-repo',\n    repoDescription: description\n  });\n}\n\nif (results.length === 0) {\n  return [{ json: { title: '', source: 'Star History Trending', empty: true } }];\n}\n\nreturn results.map(r => ({ json: r }));"
+      },
+      "id": "526da6ed-1544-494b-8662-5ca1038cb2bd",
+      "name": "Format Star History",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4192,
+        592
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "6e61fda7-d946-44c5-a2a4-8c30cadcc718",
+      "name": "Merge With Stars",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        4464,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all();\nconst articles = [];\n\nfor (const item of allItems) {\n  const d = item.json;\n  if (!d.title || d.empty || d.title.startsWith('[Error')) continue;\n  articles.push({\n    title: d.title,\n    link: d.link || '',\n    pubDate: d.pubDate || '',\n    source: d.source || 'Unknown',\n    tier: d.tier || 0,\n    score: d.score || 0,\n    snippet: d.snippet || '',\n    type: d.type || 'article',\n    rawContent: d.rawContent || '',\n    totalStars: d.totalStars || 0,\n    repoDescription: d.repoDescription || ''\n  });\n}\n\n// Deduplicate by URL (or title if no URL)\nconst seen = new Set();\nconst unique = articles.filter(a => {\n  const key = a.link\n    ? a.link.replace(/\\/$/, '').replace(/^https?:\\/\\//, '').toLowerCase()\n    : a.title.toLowerCase().substring(0, 80);\n  if (seen.has(key)) return false;\n  seen.add(key);\n  return true;\n});\n\n// Separate star-history repos from other items for the payload\nconst starHistoryRepos = unique.filter(a => a.type === 'star-history-repo');\nconst otherItems = unique.filter(a => a.type !== 'star-history-repo');\n\n// Build text payload for articles/aggregators\nconst articlePayload = otherItems.map(a => {\n  let line = '[' + a.source + '] ' + a.title;\n  if (a.pubDate) line += ' (' + a.pubDate + ')';\n  if (a.link) line += '\\n' + a.link;\n  if (a.snippet) line += '\\n' + a.snippet;\n  if (a.score) line += '\\nScore: ' + a.score;\n  if (a.rawContent) line += '\\nRaw content:\\n' + a.rawContent;\n  return line;\n}).join('\\n\\n');\n\n// Build star-history leaderboard payload\nconst starPayload = starHistoryRepos.map((a, i) => {\n  return (i + 1) + '. ' + a.title + '\\n'\n    + (a.repoDescription ? '   Description: ' + a.repoDescription + '\\n' : '')\n    + '   ' + a.link;\n}).join('\\n');\n\nconst today = new Date().toISOString().split('T')[0];\nconst sourceCount = new Set(unique.map(a => a.source)).size;\n\nconst systemPrompt = 'You are a tech trends analyst for a senior engineering leader. '\n  + 'Analyze collected articles and create a trending topics report. '\n  + 'Be concise and practical. Focus on actionable insights.';\n\nconst userPrompt = 'Today is ' + today + '. Analyze these ' + otherItems.length\n  + ' articles from ' + sourceCount + ' sources.\\n\\n'\n  + 'RULES:\\n'\n  + '1. Only include articles published within the last 5 days (cutoff: '\n  + new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0] + ')\\n'\n  + '2. Rank by cross-source appearance (topics in multiple sources rank higher)\\n'\n  + '3. Focus on: AI/automation, software engineering, developer tools, engineering leadership\\n'\n  + '4. Separate Articles & News from Tools & Repos\\n'\n  + '5. If date cannot be determined, exclude the article\\n\\n'\n  + 'FORMAT: plain text with markdown bold (**text**) for emphasis. Do NOT wrap in code fences. Do NOT use HTML tags. Do NOT use ```html or ```. Just plain text with **bold** markers.\\n\\n'\n  + '**Trending in Tech \\u2014 ' + today + '**\\n\\n'\n  + '**Articles & News**\\n\\n'\n  + 'For each article (max 15, newest first):\\n'\n  + '[Date] **Title**\\n'\n  + 'Brief summary (1 sentence)\\n'\n  + 'URL as plain text\\n\\n'\n  + '**Tools & Repos to Watch**\\n\\n'\n  + 'For each (max 5):\\n'\n  + '[Date] **Name**\\n'\n  + 'What it does (1 sentence)\\n'\n  + 'URL as plain text\\n\\n'\n  + '**Top Trending Repos This Week (Star History)**\\n\\n'\n  + 'IMPORTANT: Use ONLY the Star History Leaderboard data below. Do NOT invent or guess repos. '\n  + 'Output each repo exactly as provided, preserving the weekly gain and total star count. '\n  + 'Format each entry like this:\\n'\n  + '1. **owner/repo** +Nk this week (Nk total)\\n'\n  + '   One-line description\\n'\n  + '   https://github.com/owner/repo\\n\\n'\n  + (starPayload\n    ? 'STAR HISTORY LEADERBOARD DATA (copy this exactly):\\n' + starPayload + '\\n\\n'\n    : 'No Star History data available this week.\\n\\n')\n  + '**Suggested Topics To Explore**\\n'\n  + '3-5 ideas\\n'\n  + 'Each with a draft hook line\\n\\n'\n  + 'ARTICLES:\\n\\n' + articlePayload;\n\nconst geminiBody = JSON.stringify({\n  systemInstruction: {\n    parts: [{ text: systemPrompt }]\n  },\n  contents: [\n    {\n      role: 'user',\n      parts: [{ text: userPrompt }]\n    }\n  ],\n  generationConfig: {\n    temperature: 0.3,\n    maxOutputTokens: 8192\n  }\n});\n\nreturn [{\n  json: {\n    geminiBody,\n    articleCount: unique.length,\n    sourceCount,\n    today\n  }\n}];"
+      },
+      "id": "e816eee9-3d04-4163-9f55-8f4221a8d0fe",
+      "name": "Combine & Format",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4752,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {}
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.geminiBody }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "e0219ed4-a1d9-45ff-81cf-d938ffcf60e8",
+      "name": "Gemini Analyze",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5040,
+        288
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "9bc2ZOzvUI65SkhU",
+          "name": "Gemini"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\n\n// Extract message from Gemini response\nlet msg = '';\nif (response?.candidates?.[0]?.content?.parts?.[0]?.text) {\n  msg = response.candidates[0].content.parts[0].text;\n} else if (typeof response?.data === 'string') {\n  msg = response.data;\n} else {\n  msg = 'Error: Could not parse Gemini response.\\n'\n    + JSON.stringify(response).substring(0, 500);\n}\n\n// ---- STEP 1: Strip code fences that Gemini loves to add ----\nmsg = msg.replace(/^```[a-z]*\\n?/gm, '').replace(/^```$/gm, '');\n\n// ---- STEP 2: Strip ALL existing HTML tags (start clean) ----\nmsg = msg.replace(/<[^>]+>/g, '');\n\n// ---- STEP 3: Unescape any HTML entities back to plain text ----\nmsg = msg.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"');\n\n// ---- STEP 4: Escape & < > for Telegram HTML ----\nmsg = msg.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\n// ---- STEP 5: Convert markdown to Telegram HTML ----\n// Bold: **text** or *text* (but not mid-word asterisks)\nmsg = msg.replace(/\\*\\*(.+?)\\*\\*/g, '<b>$1</b>');\nmsg = msg.replace(/(?:^|\\s)\\*([^*\\n]+)\\*(?:\\s|$|[.,;:!?])/gm, ' <b>$1</b> ');\n// Inline code: `text`\nmsg = msg.replace(/`([^`\\n]+)`/g, '<code>$1</code>');\n// Headers: ### text or ## text or # text\nmsg = msg.replace(/^#{1,3}\\s+(.+)$/gm, '<b>$1</b>');\n// Markdown links: [text](url)\nmsg = msg.replace(/\\[([^\\]]+)\\]\\(([^)]+)\\)/g, '<a href=\"$2\">$1</a>');\n\n// ---- STEP 6: Clean up whitespace ----\nmsg = msg.replace(/\\n{3,}/g, '\\n\\n').trim();\n\n// ---- STEP 7: Split into Telegram-safe chunks (4096 char limit) ----\nconst MAX_LEN = 4000;\nconst chunks = [];\n\nif (msg.length <= MAX_LEN) {\n  chunks.push(msg);\n} else {\n  const lines = msg.split('\\n');\n  let current = '';\n  for (const line of lines) {\n    if (current.length + line.length + 1 > MAX_LEN) {\n      if (current) chunks.push(current.trim());\n      current = line + '\\n';\n    } else {\n      current += line + '\\n';\n    }\n  }\n  if (current.trim()) chunks.push(current.trim());\n}\n\n// ---- STEP 8: Fix unclosed tags in each chunk ----\nfunction fixTags(text) {\n  const tags = ['b', 'i', 'code', 'a'];\n  for (const tag of tags) {\n    const openRe = new RegExp('<' + tag + '[\\\\s>]', 'gi');\n    const closeRe = new RegExp('</' + tag + '>', 'gi');\n    const opens = (text.match(openRe) || []).length;\n    const closes = (text.match(closeRe) || []).length;\n    for (let j = 0; j < opens - closes; j++) text += '</' + tag + '>';\n  }\n  return text;\n}\n\nreturn chunks.map((c, i) => ({\n  json: {\n    text: fixTags(c),\n    part: i + 1,\n    totalParts: chunks.length\n  }\n}));"
+      },
+      "id": "b96b6c3e-b0b0-4b2a-9a94-e7152f5e8399",
+      "name": "Format for Telegram",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5328,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "b0b51154-4b92-44c1-9a90-b71991fba7b7",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5616,
+        288
+      ],
+      "webhookId": "6161136f-169f-4c14-a959-7980a486dfd1",
+      "credentials": {
+        "telegramApi": {
+          "id": "PbgGq0zAPEAcNK01",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily 8:30 AM": {
+      "main": [
+        [
+          {
+            "node": "RSS Feed URLs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Aggregator URLs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Star History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Feed URLs": {
+      "main": [
+        [
+          {
+            "node": "Fetch RSS Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch RSS Feeds": {
+      "main": [
+        [
+          {
+            "node": "Parse RSS Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse RSS Items": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregator URLs": {
+      "main": [
+        [
+          {
+            "node": "Fetch Aggregators",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Aggregators": {
+      "main": [
+        [
+          {
+            "node": "Parse Aggregator Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Aggregator Items": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge All Sources": {
+      "main": [
+        [
+          {
+            "node": "Merge With Stars",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Star History": {
+      "main": [
+        [
+          {
+            "node": "Parse Star History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Star History": {
+      "main": [
+        [
+          {
+            "node": "Fetch GitHub Stars",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch GitHub Stars": {
+      "main": [
+        [
+          {
+            "node": "Format Star History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Star History": {
+      "main": [
+        [
+          {
+            "node": "Merge With Stars",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge With Stars": {
+      "main": [
+        [
+          {
+            "node": "Combine & Format",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine & Format": {
+      "main": [
+        [
+          {
+            "node": "Gemini Analyze",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Analyze": {
+      "main": [
+        [
+          {
+            "node": "Format for Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format for Telegram": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "a9217c79-095a-4feb-bcdd-8cc2a046c5fc",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "616b3d6ef6f7ff69a06d826fdccfe4bad23792b69699fa65d1ca96047db7a4ad"
+  },
+  "id": "GXS2ZznNBhQm9EXg",
+  "tags": [
+    {
+      "updatedAt": "2026-02-15T19:58:18.131Z",
+      "createdAt": "2026-02-15T19:58:18.131Z",
+      "id": "Qn5zZH7K9eMWGVye",
+      "name": "content-strategy"
+    },
+    {
+      "updatedAt": "2026-02-15T19:58:18.119Z",
+      "createdAt": "2026-02-15T19:58:18.119Z",
+      "id": "ViPeG9xRkXlA2Veg",
+      "name": "trending-topics"
+    }
+  ]
+}
